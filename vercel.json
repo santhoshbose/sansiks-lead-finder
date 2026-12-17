@@ -2,11 +2,19 @@
   "version": 2,
   "builds": [
     {
+      "src": "public/**/*",
+      "use": "@vercel/static"
+    },
+    {
       "src": "app.py",
       "use": "@vercel/python"
     }
   ],
   "routes": [
+    {
+      "src": "^/(.+\\.(css|js|svg|png|jpg|jpeg|webp|ico|woff2))$",
+      "dest": "/public/$1"
+    },
     {
       "src": "/(.*)",
       "dest": "app.py"
