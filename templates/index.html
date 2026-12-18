@@ -56,6 +56,13 @@
 
         <div class="header-meta">
           <a href="mailto:Supportsansiks@gmail.com" class="agency-email">Supportsansiks@gmail.com</a>
+          <div class="auth-controls">
+            <button type="button" class="btn btn-secondary btn-sm" id="auth-open-btn">Sign In</button>
+            <div class="auth-user-group hidden" id="auth-user-group">
+              <span class="auth-email-pill mono" id="auth-user-email"></span>
+              <button type="button" class="btn btn-secondary btn-sm" id="auth-logout-btn">Log Out</button>
+            </div>
+          </div>
         </div>
       </div>
     </header>
@@ -218,6 +225,19 @@
           </div>
         </div>
 
+        <!-- Auth Gate (shown when logged out) -->
+        <div id="crm-auth-gate" class="empty-state">
+          <div class="empty-icon mono">CRM</div>
+          <h3>Sign in to access your Saved Leads (CRM)</h3>
+          <p>
+            Your saved prospects, AI pitch drafts, and pipeline statuses are privately scoped to your Supabase account.
+          </p>
+          <div style="margin-top: 16px;">
+            <button type="button" class="btn btn-primary" id="crm-gate-login-btn">Sign In / Create Account</button>
+          </div>
+        </div>
+
+        <div id="crm-workspace" class="hidden">
         <!-- KPI Cards -->
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -321,6 +341,7 @@
             </table>
           </div>
         </div>
+        </div>
       </section>
     </main>
   </div>
@@ -396,6 +417,60 @@
             <p class="draft-hint" id="modal-whatsapp-hint"></p>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login / Sign Up Modal -->
+  <div class="modal-backdrop hidden" id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-eyebrow">SansikS Account</div>
+          <div class="modal-heading-row">
+            <h2 id="auth-modal-title">Sign In to CRM</h2>
+          </div>
+          <p class="modal-submeta">Save leads and manage your private outreach pipeline.</p>
+        </div>
+        <button type="button" class="modal-close" id="close-auth-modal-btn" aria-label="Close authentication modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="auth-mode-switch" role="tablist" aria-label="Authentication mode">
+          <button type="button" class="tab-btn active" id="auth-mode-login" data-auth-mode="login">Sign In</button>
+          <button type="button" class="tab-btn" id="auth-mode-signup" data-auth-mode="signup">Create Account</button>
+        </div>
+
+        <div class="banner banner-error hidden" id="auth-error-banner" role="alert">
+          <div class="banner-content">
+            <span class="banner-badge">AUTH</span>
+            <p id="auth-error-text"></p>
+          </div>
+        </div>
+
+        <div class="banner banner-notice hidden" id="auth-info-banner" role="status">
+          <div class="banner-content">
+            <span class="banner-badge">INFO</span>
+            <p id="auth-info-text"></p>
+          </div>
+        </div>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <div class="field-group">
+            <label for="auth-email-input">Email</label>
+            <input type="email" id="auth-email-input" placeholder="you@agency.com" autocomplete="email" required />
+          </div>
+
+          <div class="field-group">
+            <label for="auth-password-input">Password</label>
+            <input type="password" id="auth-password-input" placeholder="Minimum 6 characters" autocomplete="current-password" required />
+          </div>
+
+          <button type="submit" class="btn btn-primary auth-submit-btn" id="auth-submit-btn">
+            <span class="btn-spinner hidden" id="auth-spinner" aria-hidden="true"></span>
+            <span id="auth-submit-label">Sign In</span>
+          </button>
+        </form>
       </div>
     </div>
   </div>
