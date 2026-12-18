@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SansikS — Lead Finder & Mini-CRM</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="header-inner">
+        <div class="brand">
+          <img src="/favicon.svg" alt="SansikS" class="brand-mark" width="26" height="26" />
+          <div class="brand-text">
+            <span class="brand-name">SansikS</span>
+            <span class="brand-tag">Lead Engine</span>
+          </div>
+        </div>
+
+        <nav class="tab-nav" role="tablist" aria-label="Primary sections">
+          <button
+            type="button"
+            class="tab-btn active"
+            id="tab-discover"
+            data-tab="discover"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-discover"
+          >
+            Discover Leads
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            id="tab-crm"
+            data-tab="crm"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-crm"
+          >
+            Saved Leads (CRM)
+            <span class="tab-count mono" id="crm-tab-count">0</span>
+          </button>
+        </nav>
+
+        <div class="header-meta">
+          <a href="mailto:Supportsansiks@gmail.com" class="agency-email">Supportsansiks@gmail.com</a>
+          <div class="auth-controls">
+            <button type="button" class="btn btn-secondary btn-sm" id="auth-open-btn">Sign In</button>
+            <div class="auth-user-group hidden" id="auth-user-group">
+              <span class="auth-email-pill mono" id="auth-user-email"></span>
+              <button type="button" class="btn btn-secondary btn-sm" id="auth-logout-btn">Log Out</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="main-container">
+      <!-- Dismissible Error Banner -->
+      <div class="banner banner-error hidden" id="error-banner" role="alert">
+        <div class="banner-content">
+          <span class="banner-badge">ERROR</span>
+          <p id="error-banner-text"></p>
+        </div>
+        <button type="button" class="banner-close" id="close-error-banner" aria-label="Dismiss error">&times;</button>
+      </div>
+
+      <!-- Dismissible Fallback Notice Banner -->
+      <div class="banner banner-notice hidden" id="fallback-banner" role="status">
+        <div class="banner-content">
+          <span class="banner-badge">CACHE FALLBACK</span>
+          <p id="fallback-banner-text"></p>
+        </div>
+        <button type="button" class="banner-close" id="close-fallback-banner" aria-label="Dismiss notice">&times;</button>
+      </div>
+
+      <!-- TAB 1: DISCOVER LEADS -->
+      <section id="panel-discover" class="tab-panel active" role="tabpanel" aria-labelledby="tab-discover">
+        <div class="section-intro">
+          <div>
+            <h1>Local Client Discovery</h1>
+            <p class="subtitle">
+              Query live local businesses, score digital opportunity gaps deterministically, and generate tailored SansikS outreach audits.
+            </p>
+          </div>
+        </div>
+
+        <!-- Search Form -->
+        <form id="search-form" class="search-card" novalidate>
+          <div class="search-grid">
+            <div class="field-group">
+              <label for="city-select">Target City</label>
+              <select id="city-select" name="city">
+                <option value="Ariyalur">Ariyalur</option>
+                <option value="Chengalpattu">Chengalpattu</option>
+                <option value="Chennai">Chennai</option>
+                <option value="Coimbatore" selected>Coimbatore</option>
+                <option value="Cuddalore">Cuddalore</option>
+                <option value="Dharmapuri">Dharmapuri</option>
+                <option value="Dindigul">Dindigul</option>
+                <option value="Erode">Erode</option>
+                <option value="Kallakurichi">Kallakurichi</option>
+                <option value="Kanchipuram">Kanchipuram</option>
+                <option value="Kanniyakumari">Kanniyakumari</option>
+                <option value="Karur">Karur</option>
+                <option value="Krishnagiri">Krishnagiri</option>
+                <option value="Madurai">Madurai</option>
+                <option value="Mayiladuthurai">Mayiladuthurai</option>
+                <option value="Nagapattinam">Nagapattinam</option>
+                <option value="Namakkal">Namakkal</option>
+                <option value="Nilgiris (Ooty)">Nilgiris (Ooty)</option>
+                <option value="Perambalur">Perambalur</option>
+                <option value="Pudukkottai">Pudukkottai</option>
+                <option value="Ramanathapuram">Ramanathapuram</option>
+                <option value="Ranipet">Ranipet</option>
+                <option value="Salem">Salem</option>
+                <option value="Sivaganga">Sivaganga</option>
+                <option value="Tenkasi">Tenkasi</option>
+                <option value="Thanjavur">Thanjavur</option>
+                <option value="Theni">Theni</option>
+                <option value="Thoothukudi">Thoothukudi</option>
+                <option value="Tiruchirappalli">Tiruchirappalli</option>
+                <option value="Tirunelveli">Tirunelveli</option>
+                <option value="Tirupattur">Tirupattur</option>
+                <option value="Tiruppur">Tiruppur</option>
+                <option value="Tiruvallur">Tiruvallur</option>
+                <option value="Tiruvannamalai">Tiruvannamalai</option>
+                <option value="Tiruvarur">Tiruvarur</option>
+                <option value="Vellore">Vellore</option>
+                <option value="Viluppuram">Viluppuram</option>
+                <option value="Virudhunagar">Virudhunagar</option>
+                <option value="__custom__">Custom City...</option>
+              </select>
+            </div>
+
+            <div class="field-group hidden" id="custom-city-group">
+              <label for="custom-city-input">Custom City</label>
+              <input
+                type="text"
+                id="custom-city-input"
+                placeholder="e.g., Bengaluru, Kochi, Mumbai"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="field-group">
+              <label for="category-select">Business Category</label>
+              <select id="category-select" name="category">
+                <option value="Cafes">Cafes</option>
+                <option value="Clinics">Clinics</option>
+                <option value="Salons">Salons</option>
+                <option value="Restaurants">Restaurants</option>
+                <option value="Gyms">Gyms</option>
+                <option value="Boutiques">Boutiques</option>
+                <option value="Real Estate">Real Estate</option>
+                <option value="Hotels">Hotels</option>
+                <option value="Coaching Centers">Coaching Centers</option>
+                <option value="__custom__">Custom Category...</option>
+              </select>
+            </div>
+
+            <div class="field-group hidden" id="custom-category-group">
+              <label for="custom-category-input">Custom Category</label>
+              <input
+                type="text"
+                id="custom-category-input"
+                placeholder="e.g., Bakeries, Dentists, Jewelry"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="field-action">
+              <button type="submit" class="btn btn-primary" id="find-leads-btn">
+                <span class="btn-spinner hidden" id="search-spinner" aria-hidden="true"></span>
+                <span id="find-leads-label">Find Leads</span>
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Discovery Toolbar -->
+        <div class="toolbar">
+          <div class="pill-group" id="discover-priority-filters" role="group" aria-label="Filter discovered leads by priority">
+            <button type="button" class="pill active" data-priority="All">All <span class="mono" data-count="All">0</span></button>
+            <button type="button" class="pill" data-priority="Hot"><span class="dot-emerald"></span>Hot <span class="mono" data-count="Hot">0</span></button>
+            <button type="button" class="pill" data-priority="Warm">Warm <span class="mono" data-count="Warm">0</span></button>
+            <button type="button" class="pill" data-priority="Low Priority">Low Priority <span class="mono" data-count="Low Priority">0</span></button>
+          </div>
+          <div class="toolbar-meta" id="discover-meta">Ready to discover local opportunities</div>
+        </div>
+
+        <!-- Discovered Leads List -->
+        <div id="discover-results" class="leads-list">
+          <div class="empty-state">
+            <div class="empty-icon mono">00</div>
+            <h3>Search a city and niche to start prospecting</h3>
+            <p>
+              Businesses without websites and with direct phone numbers score highest (<span class="mono">75–100 Hot</span>) for SansikS website &amp; web app packages.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SAVED LEADS (CRM) -->
+      <section id="panel-crm" class="tab-panel" role="tabpanel" aria-labelledby="tab-crm">
+        <div class="section-intro">
+          <div>
+            <h1>Saved Leads Pipeline</h1>
+            <p class="subtitle">
+              Track outreach progress, review AI audits, and export qualified prospects for SansikS.
+            </p>
+          </div>
+        </div>
+
+        <!-- Auth Gate (shown when logged out) -->
+        <div id="crm-auth-gate" class="empty-state">
+          <div class="empty-icon mono">CRM</div>
+          <h3>Sign in to access your Saved Leads (CRM)</h3>
+          <p>
+            Your saved prospects, AI pitch drafts, and pipeline statuses are privately scoped to your Supabase account.
+          </p>
+          <div style="margin-top: 16px;">
+            <button type="button" class="btn btn-primary" id="crm-gate-login-btn">Sign In / Create Account</button>
+          </div>
+        </div>
+
+        <div id="crm-workspace" class="hidden">
+        <!-- KPI Cards -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Total Leads</span>
+            <span class="kpi-value mono" id="kpi-total">0</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label"><span class="dot-emerald"></span>Hot Leads</span>
+            <span class="kpi-value mono" id="kpi-hot">0</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Pitches Ready</span>
+            <span class="kpi-value mono" id="kpi-pitches">0</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Contacted / Won</span>
+            <span class="kpi-value mono" id="kpi-contacted">0</span>
+          </div>
+        </div>
+
+        <!-- Analytics + CRM Filters -->
+        <div class="crm-analytics-row">
+          <div class="chart-card">
+            <div class="card-header-row">
+              <h2>Priority Distribution</h2>
+              <span class="muted-label mono" id="chart-total-label">0 total</span>
+            </div>
+            <div class="chart-layout">
+              <div class="chart-canvas-wrap">
+                <canvas id="priority-chart" aria-label="Priority distribution chart"></canvas>
+              </div>
+              <div class="chart-legend" id="chart-legend">
+                <div class="legend-item">
+                  <span class="legend-swatch swatch-hot"></span>
+                  <span class="legend-name">Hot (75–100)</span>
+                  <span class="legend-val mono" id="legend-hot">0</span>
+                </div>
+                <div class="legend-item">
+                  <span class="legend-swatch swatch-warm"></span>
+                  <span class="legend-name">Warm (45–74)</span>
+                  <span class="legend-val mono" id="legend-warm">0</span>
+                </div>
+                <div class="legend-item">
+                  <span class="legend-swatch swatch-low"></span>
+                  <span class="legend-name">Low Priority (0–44)</span>
+                  <span class="legend-val mono" id="legend-low">0</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="crm-controls-card">
+            <h2>Pipeline Filters &amp; Export</h2>
+            <div class="crm-filter-grid">
+              <div class="field-group">
+                <label for="crm-status-filter">Pipeline Status</label>
+                <select id="crm-status-filter">
+                  <option value="All">All Statuses</option>
+                  <option value="New">New</option>
+                  <option value="Contacted">Contacted</option>
+                  <option value="Replied">Replied</option>
+                  <option value="Won">Won</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="crm-priority-filter">Priority Tier</label>
+                <select id="crm-priority-filter">
+                  <option value="All">All Priorities</option>
+                  <option value="Hot">Hot</option>
+                  <option value="Warm">Warm</option>
+                  <option value="Low Priority">Low Priority</option>
+                </select>
+              </div>
+            </div>
+            <div class="crm-action-row">
+              <button type="button" class="btn btn-secondary" id="refresh-crm-btn">Refresh</button>
+              <button type="button" class="btn btn-primary" id="download-csv-btn">Download CSV</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CRM Table -->
+        <div class="table-card">
+          <div class="table-scroll">
+            <table class="crm-table">
+              <thead>
+                <tr>
+                  <th>Business</th>
+                  <th>Category / City</th>
+                  <th>Contact &amp; Web</th>
+                  <th>Score</th>
+                  <th>Status</th>
+                  <th class="align-right">Outreach</th>
+                </tr>
+              </thead>
+              <tbody id="crm-table-body">
+                <tr>
+                  <td colspan="6" class="table-empty">Loading saved leads...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Offer & Mini-Audit Modal -->
+  <div class="modal-backdrop hidden" id="pitch-modal" role="dialog" aria-modal="true" aria-labelledby="modal-business-name">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-eyebrow">SansikS Offer &amp; Mini-Audit</div>
+          <div class="modal-heading-row">
+            <h2 id="modal-business-name">Business Name</h2>
+            <span class="score-pill mono" id="modal-score-pill">0 / 100</span>
+          </div>
+          <p class="modal-submeta" id="modal-business-meta"></p>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="regenerate-pitch-btn">
+            <span class="btn-spinner hidden" id="regen-spinner" aria-hidden="true"></span>
+            Regenerate
+          </button>
+          <button type="button" class="modal-close" id="close-modal-btn" aria-label="Close modal">&times;</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <div class="offer-box">
+          <div class="offer-top">
+            <span class="package-badge" id="modal-package-badge">Business Website</span>
+            <span class="offer-caption">Recommended SansikS Package</span>
+          </div>
+          <p class="offer-text" id="modal-suggested-offer"></p>
+        </div>
+
+        <div class="audit-section">
+          <h3>3-Point Digital Gap Audit</h3>
+          <ol class="audit-list" id="modal-audit-points"></ol>
+        </div>
+
+        <div class="drafts-grid">
+          <!-- Email Draft -->
+          <div class="draft-panel">
+            <div class="draft-header">
+              <h3>Email Draft</h3>
+              <div class="draft-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="copy-email-btn">Copy</button>
+                <a href="#" class="btn btn-primary btn-sm" id="mailto-btn">Open Email Draft</a>
+              </div>
+            </div>
+            <div class="field-group compact">
+              <label for="modal-email-subject">Subject</label>
+              <input type="text" id="modal-email-subject" />
+            </div>
+            <div class="field-group compact">
+              <label for="modal-email-body">Body</label>
+              <textarea id="modal-email-body" rows="8"></textarea>
+            </div>
+          </div>
+
+          <!-- WhatsApp Draft -->
+          <div class="draft-panel">
+            <div class="draft-header">
+              <h3>WhatsApp Outreach</h3>
+              <div class="draft-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="copy-whatsapp-btn">Copy</button>
+                <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" id="whatsapp-btn">Send on WhatsApp</a>
+              </div>
+            </div>
+            <div class="field-group compact">
+              <label for="modal-whatsapp-message">Message</label>
+              <textarea id="modal-whatsapp-message" rows="8"></textarea>
+            </div>
+            <p class="draft-hint" id="modal-whatsapp-hint"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login / Sign Up Modal -->
+  <div class="modal-backdrop hidden" id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-eyebrow">SansikS Account</div>
+          <div class="modal-heading-row">
+            <h2 id="auth-modal-title">Sign In to CRM</h2>
+          </div>
+          <p class="modal-submeta">Save leads and manage your private outreach pipeline.</p>
+        </div>
+        <button type="button" class="modal-close" id="close-auth-modal-btn" aria-label="Close authentication modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="auth-mode-switch" role="tablist" aria-label="Authentication mode">
+          <button type="button" class="tab-btn active" id="auth-mode-login" data-auth-mode="login">Sign In</button>
+          <button type="button" class="tab-btn" id="auth-mode-signup" data-auth-mode="signup">Create Account</button>
+        </div>
+
+        <div class="banner banner-error hidden" id="auth-error-banner" role="alert">
+          <div class="banner-content">
+            <span class="banner-badge">AUTH</span>
+            <p id="auth-error-text"></p>
+          </div>
+        </div>
+
+        <div class="banner banner-notice hidden" id="auth-info-banner" role="status">
+          <div class="banner-content">
+            <span class="banner-badge">INFO</span>
+            <p id="auth-info-text"></p>
+          </div>
+        </div>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <div class="field-group">
+            <label for="auth-email-input">Email</label>
+            <input type="email" id="auth-email-input" placeholder="you@agency.com" autocomplete="email" required />
+          </div>
+
+          <div class="field-group">
+            <label for="auth-password-input">Password</label>
+            <input type="password" id="auth-password-input" placeholder="Minimum 6 characters" autocomplete="current-password" required />
+          </div>
+
+          <button type="submit" class="btn btn-primary auth-submit-btn" id="auth-submit-btn">
+            <span class="btn-spinner hidden" id="auth-spinner" aria-hidden="true"></span>
+            <span id="auth-submit-label">Sign In</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+</body>
+</html>
