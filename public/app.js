@@ -1,7 +1,14 @@
 (() => {
   "use strict";
 
+  const TOKEN_STORAGE_KEY = "sansiks_access_token";
+  const EMAIL_STORAGE_KEY = "sansiks_user_email";
+
   const state = {
+    accessToken: localStorage.getItem(TOKEN_STORAGE_KEY) || "",
+    userEmail: localStorage.getItem(EMAIL_STORAGE_KEY) || "",
+    authMode: "login",
+    pendingAuthAction: null,
     discoveredLeads: [],
     discoverFilter: "All",
     crmLeads: [],
@@ -10,6 +17,8 @@
     activeModalLead: null,
     priorityChart: null,
     generatingIds: new Set(),
+    savingIds: new Set(),
+    deletingIds: new Set(),
   };
 
   // DOM References
@@ -23,6 +32,30 @@
     fallbackBanner: document.getElementById("fallback-banner"),
     fallbackBannerText: document.getElementById("fallback-banner-text"),
     closeFallbackBanner: document.getElementById("close-fallback-banner"),
+
+    authOpenBtn: document.getElementById("auth-open-btn"),
+    authUserGroup: document.getElementById("auth-user-group"),
+    authUserEmail: document.getElementById("auth-user-email"),
+    authLogoutBtn: document.getElementById("auth-logout-btn"),
+    crmAuthGate: document.getElementById("crm-auth-gate"),
+    crmWorkspace: document.getElementById("crm-workspace"),
+    crmGateLoginBtn: document.getElementById("crm-gate-login-btn"),
+
+    authModal: document.getElementById("auth-modal"),
+    closeAuthModalBtn: document.getElementById("close-auth-modal-btn"),
+    authModalTitle: document.getElementById("auth-modal-title"),
+    authModeLogin: document.getElementById("auth-mode-login"),
+    authModeSignup: document.getElementById("auth-mode-signup"),
+    authErrorBanner: document.getElementById("auth-error-banner"),
+    authErrorText: document.getElementById("auth-error-text"),
+    authInfoBanner: document.getElementById("auth-info-banner"),
+    authInfoText: document.getElementById("auth-info-text"),
+    authForm: document.getElementById("auth-form"),
+    authEmailInput: document.getElementById("auth-email-input"),
+    authPasswordInput: document.getElementById("auth-password-input"),
+    authSubmitBtn: document.getElementById("auth-submit-btn"),
+    authSpinner: document.getElementById("auth-spinner"),
+    authSubmitLabel: document.getElementById("auth-submit-label"),
 
     searchForm: document.getElementById("search-form"),
     searchGrid: document.querySelector(".search-grid"),
@@ -77,7 +110,7 @@
   };
 
   /**
-   * Strict HTML escaper to prevent XSS from OSM, Gemini, or user inputs.
+   * Strict HTML escaper to prevent XSS from external, Gemini, or user inputs.
    */
   function escapeHtml(value) {
     if (value === null || value === undefined) return "";
@@ -89,9 +122,6 @@
       .replace(/'/g, "&#39;");
   }
 
-  /**
-   * Validate external HTTP/HTTPS URLs safely before placing in href attributes.
-   */
   function safeExternalUrl(rawUrl) {
     const trimmed = String(rawUrl || "").trim();
     if (!trimmed) return "";
@@ -131,6 +161,53 @@
     return `mailto:?subject=${encodeURIComponent(subject || "")}&body=${encodeURIComponent(body || "")}`;
   }
 
+  function isAuthenticated() {
+    return Boolean(state.accessToken);
+  }
+
+  function authHeaders(includeJson = true) {
+    const headers = {};
+    if (includeJson) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (state.accessToken) {
+      headers.Authorization = `Bearer ${state.accessToken}`;
+    }
+    return headers;
+  }
+
+  function setAuthSession(token, email) {
+    state.accessToken = token || "";
+    state.userEmail = email || "";
+    if (state.accessToken) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, state.accessToken);
+      localStorage.setItem(EMAIL_STORAGE_KEY, state.userEmail);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(EMAIL_STORAGE_KEY);
+    }
+    renderAuthState();
+  }
+
+  function renderAuthState() {
+    const loggedIn = isAuthenticated();
+    el.authOpenBtn.classList.toggle("hidden", loggedIn);
+    el.authUserGroup.classList.toggle("hidden", !loggedIn);
+    el.authUserEmail.textContent = state.userEmail || "Signed In";
+
+    el.crmAuthGate.classList.toggle("hidden", loggedIn);
+    el.crmWorkspace.classList.toggle("hidden", !loggedIn);
+
+    if (!loggedIn) {
+      state.crmLeads = [];
+      state.crmStats = { total: 0, hot: 0, pitches_ready: 0, contacted_or_won: 0 };
+      state.crmPriorityDist = { Hot: 0, Warm: 0, "Low Priority": 0 };
+      el.crmTabCount.textContent = "0";
+      state.discoveredLeads = state.discoveredLeads.map((l) => ({ ...l, is_saved: false }));
+      renderDiscoveredLeads();
+    }
+  }
+
   function showToast(message) {
     const toast = document.createElement("div");
     toast.className = "toast";
@@ -159,6 +236,37 @@
     el.fallbackBanner.classList.add("hidden");
   }
 
+  function setAuthModalMode(mode) {
+    state.authMode = mode === "signup" ? "signup" : "login";
+    const isSignup = state.authMode === "signup";
+    el.authModeLogin.classList.toggle("active", !isSignup);
+    el.authModeSignup.classList.toggle("active", isSignup);
+    el.authModalTitle.textContent = isSignup ? "Create SansikS Account" : "Sign In to CRM";
+    el.authSubmitLabel.textContent = isSignup ? "Create Account" : "Sign In";
+    el.authPasswordInput.setAttribute("autocomplete", isSignup ? "new-password" : "current-password");
+    el.authErrorBanner.classList.add("hidden");
+    el.authInfoBanner.classList.add("hidden");
+  }
+
+  function openAuthModal(mode = "login", pendingAction = null, noticeText = "") {
+    state.pendingAuthAction = pendingAction;
+    setAuthModalMode(mode);
+    if (noticeText) {
+      el.authInfoText.textContent = noticeText;
+      el.authInfoBanner.classList.remove("hidden");
+    }
+    el.authModal.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+    el.authEmailInput.focus();
+  }
+
+  function closeAuthModal() {
+    el.authModal.classList.add("hidden");
+    document.body.style.overflow = "";
+    el.authErrorBanner.classList.add("hidden");
+    el.authInfoBanner.classList.add("hidden");
+  }
+
   function switchTab(tabName) {
     el.tabBtns.forEach((btn) => {
       const active = btn.dataset.tab === tabName;
@@ -169,7 +277,11 @@
       panel.classList.toggle("active", panel.id === `panel-${tabName}`);
     });
     if (tabName === "crm") {
-      loadCrmLeads();
+      if (!isAuthenticated()) {
+        openAuthModal("login", () => loadCrmLeads(), "Sign in to view and manage your Saved Leads (CRM).");
+      } else {
+        loadCrmLeads();
+      }
     }
   }
 
@@ -195,10 +307,10 @@
   function scoreTooltipHtml(lead) {
     const bd = lead.score_breakdown || {};
     const rows = [
-      { label: "No Website", pts: Number(bd.no_website || 0), max: 50 },
-      { label: "Phone Available", pts: Number(bd.has_phone || 0), max: 25 },
-      { label: "High-Opportunity Niche", pts: Number(bd.high_opportunity_category || 0), max: 15 },
-      { label: "Physical Address", pts: Number(bd.has_address || 0), max: 10 },
+      { label: "No Website", pts: Number(bd.no_website || 0) },
+      { label: "Phone Available", pts: Number(bd.has_phone || 0) },
+      { label: "High-Opportunity Niche", pts: Number(bd.high_opportunity_category || 0) },
+      { label: "Physical Address", pts: Number(bd.has_address || 0) },
     ];
     const rowsHtml = rows
       .map(
@@ -237,6 +349,10 @@
     });
   }
 
+  function getLeadKey(lead, idx) {
+    return String(lead.id || `${lead.name}::${lead.city}::${idx}`);
+  }
+
   function renderDiscoveredLeads() {
     updateDiscoverFilterCounts();
 
@@ -249,8 +365,10 @@
       el.discoverResults.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon mono">00</div>
-          <h3>No businesses matched this query</h3>
-          <p>Try another city spelling or pick a broader local business category.</p>
+          <h3>Search a city and niche to start prospecting</h3>
+          <p>
+            Businesses without websites and with direct phone numbers score highest (<span class="mono">75–100 Hot</span>) for SansikS website &amp; web app packages.
+          </p>
         </div>
       `;
       return;
@@ -269,14 +387,17 @@
 
     el.discoverResults.innerHTML = filtered
       .map((lead, idx) => {
-        const key = lead.id || `${lead.name}::${idx}`;
-        const isLoading = state.generatingIds.has(key);
-        const hasPitch = Boolean(lead.recommended_package || lead.email_body);
-        const btnLabel = isLoading
+        const key = getLeadKey(lead, idx);
+        const isGenerating = state.generatingIds.has(key);
+        const isSaving = state.savingIds.has(key);
+        const isSaved = Boolean(lead.is_saved);
+        const hasPitch = Boolean(lead.recommended_package || lead.email_body || lead.pitch_body);
+        const pitchBtnLabel = isGenerating
           ? "Generating..."
           : hasPitch
           ? "View Offer & Audit"
           : "Generate Offer & Audit";
+        const saveBtnLabel = isSaving ? "Saving..." : isSaved ? "Saved" : "Save Lead";
 
         return `
           <article class="lead-card" data-lead-key="${escapeHtml(key)}">
@@ -300,16 +421,25 @@
 
             <div>${scoreTooltipHtml(lead)}</div>
 
-            <div>
+            <div class="lead-actions">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm save-lead-btn"
+                data-lead-key="${escapeHtml(key)}"
+                ${isSaving || isSaved ? "disabled" : ""}
+              >
+                ${isSaving ? '<span class="btn-spinner" aria-hidden="true"></span>' : ""}
+                <span>${escapeHtml(saveBtnLabel)}</span>
+              </button>
               <button
                 type="button"
                 class="btn ${hasPitch ? "btn-secondary" : "btn-primary"} btn-sm generate-pitch-btn"
                 data-source="discover"
                 data-lead-key="${escapeHtml(key)}"
-                ${isLoading ? "disabled" : ""}
+                ${isGenerating ? "disabled" : ""}
               >
-                ${isLoading ? '<span class="btn-spinner" aria-hidden="true"></span>' : ""}
-                <span>${escapeHtml(btnLabel)}</span>
+                ${isGenerating ? '<span class="btn-spinner" aria-hidden="true"></span>' : ""}
+                <span>${escapeHtml(pitchBtnLabel)}</span>
               </button>
             </div>
           </article>
@@ -388,7 +518,7 @@
       el.crmTableBody.innerHTML = `
         <tr>
           <td colspan="6" class="table-empty">
-            No saved leads match the current filters. Discover leads first to populate your CRM.
+            No saved leads match the current filters. Save leads from Discover Leads to populate your CRM.
           </td>
         </tr>
       `;
@@ -400,8 +530,9 @@
     el.crmTableBody.innerHTML = state.crmLeads
       .map((lead) => {
         const key = String(lead.id || lead.name);
-        const isLoading = state.generatingIds.has(key);
-        const hasPitch = Boolean(lead.recommended_package || lead.email_body);
+        const isGenerating = state.generatingIds.has(key);
+        const isDeleting = state.deletingIds.has(key);
+        const hasPitch = Boolean(lead.recommended_package || lead.email_body || lead.pitch_body);
         const optionsHtml = statuses
           .map(
             (st) =>
@@ -440,16 +571,26 @@
               </div>
             </td>
             <td class="align-right">
-              <button
-                type="button"
-                class="btn ${hasPitch ? "btn-secondary" : "btn-primary"} btn-sm generate-pitch-btn"
-                data-source="crm"
-                data-lead-key="${escapeHtml(key)}"
-                ${isLoading ? "disabled" : ""}
-              >
-                ${isLoading ? '<span class="btn-spinner" aria-hidden="true"></span>' : ""}
-                <span>${isLoading ? "Generating..." : hasPitch ? "Open Audit" : "Generate Audit"}</span>
-              </button>
+              <div class="crm-row-actions">
+                <button
+                  type="button"
+                  class="btn ${hasPitch ? "btn-secondary" : "btn-primary"} btn-sm generate-pitch-btn"
+                  data-source="crm"
+                  data-lead-key="${escapeHtml(key)}"
+                  ${isGenerating ? "disabled" : ""}
+                >
+                  ${isGenerating ? '<span class="btn-spinner" aria-hidden="true"></span>' : ""}
+                  <span>${isGenerating ? "Generating..." : hasPitch ? "Open Audit" : "Generate Audit"}</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-danger-ghost delete-lead-btn"
+                  data-lead-id="${escapeHtml(lead.id)}"
+                  ${isDeleting ? "disabled" : ""}
+                >
+                  ${isDeleting ? "..." : "Delete"}
+                </button>
+              </div>
             </td>
           </tr>
         `;
@@ -476,10 +617,12 @@
     const metaParts = [lead.category, lead.city, lead.phone || "No phone", lead.website || "No website"].filter(Boolean);
     el.modalBusinessMeta.textContent = metaParts.join(" · ");
 
-    el.modalPackageBadge.textContent = lead.recommended_package || "Business Website";
-    el.modalSuggestedOffer.textContent = lead.suggested_offer || "";
+    el.modalPackageBadge.textContent = lead.recommended_package || lead.suggested_package || "Business Website";
+    el.modalSuggestedOffer.textContent = lead.suggested_offer || lead.key_gap || "";
 
-    const points = Array.isArray(lead.audit_points) ? lead.audit_points : [];
+    const points = Array.isArray(lead.audit_points) && lead.audit_points.length
+      ? lead.audit_points
+      : [lead.key_gap].filter(Boolean);
     el.modalAuditPoints.innerHTML = points
       .map(
         (point, i) => `
@@ -490,9 +633,9 @@
       )
       .join("");
 
-    el.modalEmailSubject.value = lead.email_subject || "";
-    el.modalEmailBody.value = lead.email_body || "";
-    el.modalWhatsappMessage.value = lead.whatsapp_message || "";
+    el.modalEmailSubject.value = lead.email_subject || lead.subject_line || "";
+    el.modalEmailBody.value = lead.email_body || lead.pitch_body || "";
+    el.modalWhatsappMessage.value = lead.whatsapp_message || lead.follow_up_note || "";
 
     const normalizedPhone = normalizeIndianPhone(lead.phone);
     el.modalWhatsappHint.textContent = normalizedPhone
@@ -518,6 +661,101 @@
 
     state.discoveredLeads = state.discoveredLeads.map((l) => (match(l) ? { ...l, ...updatedLead } : l));
     state.crmLeads = state.crmLeads.map((l) => (match(l) ? { ...l, ...updatedLead } : l));
+  }
+
+  async function verifySessionOnLoad() {
+    if (!state.accessToken) {
+      renderAuthState();
+      return;
+    }
+    try {
+      const res = await fetch("/api/auth/me", {
+        headers: authHeaders(false),
+      });
+      if (!res.ok) {
+        setAuthSession("", "");
+        return;
+      }
+      const data = await res.json();
+      setAuthSession(state.accessToken, data.user?.email || state.userEmail);
+      loadCrmLeads(true);
+    } catch (_err) {
+      renderAuthState();
+    }
+  }
+
+  async function handleAuthSubmit(event) {
+    event.preventDefault();
+    el.authErrorBanner.classList.add("hidden");
+    el.authInfoBanner.classList.add("hidden");
+
+    const email = el.authEmailInput.value.trim();
+    const password = el.authPasswordInput.value;
+
+    if (!email || !password) {
+      el.authErrorText.textContent = "Please enter both email and password.";
+      el.authErrorBanner.classList.remove("hidden");
+      return;
+    }
+
+    const isSignup = state.authMode === "signup";
+    const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
+
+    el.authSubmitBtn.disabled = true;
+    el.authSpinner.classList.remove("hidden");
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Authentication failed.");
+      }
+
+      if (data.needs_email_confirmation || !data.access_token) {
+        el.authInfoText.textContent =
+          "Account created! Please check your email to confirm your address, then sign in.";
+        el.authInfoBanner.classList.remove("hidden");
+        setAuthModalMode("login");
+        el.authEmailInput.value = email;
+        el.authPasswordInput.value = "";
+        return;
+      }
+
+      setAuthSession(data.access_token, data.user?.email || email);
+      closeAuthModal();
+      showToast(isSignup ? "Account created & signed in" : "Signed in");
+
+      const pending = state.pendingAuthAction;
+      state.pendingAuthAction = null;
+      if (typeof pending === "function") {
+        await pending();
+      } else {
+        loadCrmLeads(true);
+      }
+    } catch (err) {
+      el.authErrorText.textContent = err.message || "Authentication failed.";
+      el.authErrorBanner.classList.remove("hidden");
+    } finally {
+      el.authSubmitBtn.disabled = false;
+      el.authSpinner.classList.add("hidden");
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: authHeaders(false),
+      });
+    } catch (_err) {
+      // Ignore network errors on logout
+    }
+    setAuthSession("", "");
+    showToast("Signed out");
   }
 
   async function handleSearchSubmit(event) {
@@ -552,7 +790,7 @@
     try {
       const res = await fetch("/api/search-leads", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(true),
         body: JSON.stringify({ city, category }),
       });
       const data = await res.json();
@@ -572,9 +810,8 @@
         hideFallbackNotice();
       }
 
-      el.discoverMeta.textContent = `${data.count || 0} leads found for ${category} in ${city} (${data.source === "fallback" ? "cache" : "live OSM"})`;
+      el.discoverMeta.textContent = `${data.count || 0} leads found for ${category} in ${city} (${data.source === "fallback" ? "cache" : "live"})`;
       renderDiscoveredLeads();
-      loadCrmLeads(true);
     } catch (err) {
       showError(err.message || "Unexpected error while searching leads.");
     } finally {
@@ -584,8 +821,49 @@
     }
   }
 
+  async function saveDiscoveredLead(lead, key) {
+    if (!isAuthenticated()) {
+      openAuthModal(
+        "login",
+        () => saveDiscoveredLead(lead, key),
+        "Sign in to save this lead into your personal CRM."
+      );
+      return;
+    }
+
+    hideError();
+    state.savingIds.add(key);
+    renderDiscoveredLeads();
+
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: authHeaders(true),
+        body: JSON.stringify({ lead }),
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        setAuthSession("", "");
+        openAuthModal("login", () => saveDiscoveredLead(lead, key), "Session expired. Sign in to save this lead.");
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to save lead.");
+      }
+
+      mergeUpdatedLead({ ...data.lead, is_saved: true });
+      showToast(`Saved ${lead.name} to CRM`);
+      loadCrmLeads(true);
+    } catch (err) {
+      showError(err.message || "Failed to save lead.");
+    } finally {
+      state.savingIds.delete(key);
+      renderDiscoveredLeads();
+    }
+  }
+
   async function requestPitchForLead(lead, key, forceRegenerate = false) {
-    if (!forceRegenerate && lead.recommended_package && lead.email_body && lead.whatsapp_message) {
+    if (!forceRegenerate && (lead.recommended_package || lead.suggested_package) && (lead.email_body || lead.pitch_body)) {
       openPitchModal(lead);
       return;
     }
@@ -603,10 +881,15 @@
     try {
       const res = await fetch("/api/generate-pitch", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(true),
         body: JSON.stringify({ lead_id: lead.id || "", lead }),
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setAuthSession("", "");
+        openAuthModal("login", null, "Please sign in to update saved CRM leads.");
+        return;
+      }
       if (!res.ok) {
         throw new Error(data.error || "Failed to generate pitch.");
       }
@@ -614,7 +897,9 @@
       const updatedLead = data.lead || { ...lead, ...(data.pitch || {}) };
       mergeUpdatedLead(updatedLead);
       openPitchModal(updatedLead);
-      loadCrmLeads(true);
+      if (isAuthenticated()) {
+        loadCrmLeads(true);
+      }
       showToast("Offer & mini-audit ready");
     } catch (err) {
       showError(err.message || "Failed to generate pitch.");
@@ -628,6 +913,11 @@
   }
 
   async function loadCrmLeads(silent = false) {
+    if (!isAuthenticated()) {
+      renderAuthState();
+      return;
+    }
+
     const status = el.crmStatusFilter.value;
     const priority = el.crmPriorityFilter.value;
     const params = new URLSearchParams();
@@ -636,7 +926,16 @@
 
     try {
       const query = params.toString();
-      const res = await fetch(`/api/leads${query ? `?${query}` : ""}`);
+      const res = await fetch(`/api/leads${query ? `?${query}` : ""}`, {
+        headers: authHeaders(false),
+      });
+      if (res.status === 401) {
+        setAuthSession("", "");
+        if (!silent) {
+          openAuthModal("login", () => loadCrmLeads(), "Session expired. Please sign in again.");
+        }
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Failed to load saved leads.");
@@ -656,13 +955,23 @@
   }
 
   async function handleStatusChange(leadId, newStatus) {
+    if (!isAuthenticated()) {
+      openAuthModal("login", null, "Sign in to update lead status.");
+      return;
+    }
+
     hideError();
     try {
       const res = await fetch(`/api/leads/${encodeURIComponent(leadId)}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(true),
         body: JSON.stringify({ status: newStatus }),
       });
+      if (res.status === 401) {
+        setAuthSession("", "");
+        openAuthModal("login", null, "Session expired. Please sign in again.");
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Failed to update lead status.");
@@ -674,6 +983,84 @@
     } catch (err) {
       showError(err.message || "Failed to update status.");
       loadCrmLeads(true);
+    }
+  }
+
+  async function handleDeleteLead(leadId) {
+    if (!isAuthenticated()) {
+      openAuthModal("login", null, "Sign in to delete saved leads.");
+      return;
+    }
+
+    hideError();
+    state.deletingIds.add(leadId);
+    renderCrmTable();
+
+    try {
+      const res = await fetch(`/api/leads/${encodeURIComponent(leadId)}`, {
+        method: "DELETE",
+        headers: authHeaders(false),
+      });
+      if (res.status === 401) {
+        setAuthSession("", "");
+        openAuthModal("login", null, "Session expired. Please sign in again.");
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete lead.");
+      }
+
+      state.discoveredLeads = state.discoveredLeads.map((l) =>
+        l.id === leadId ? { ...l, id: "", is_saved: false } : l
+      );
+      renderDiscoveredLeads();
+      showToast("Lead removed from CRM");
+      await loadCrmLeads(true);
+    } catch (err) {
+      showError(err.message || "Failed to delete lead.");
+    } finally {
+      state.deletingIds.delete(leadId);
+      renderCrmTable();
+    }
+  }
+
+  async function handleDownloadCsv() {
+    if (!isAuthenticated()) {
+      openAuthModal("login", handleDownloadCsv, "Sign in to export your CRM leads.");
+      return;
+    }
+
+    const params = new URLSearchParams();
+    if (el.crmStatusFilter.value !== "All") params.set("status", el.crmStatusFilter.value);
+    if (el.crmPriorityFilter.value !== "All") params.set("priority", el.crmPriorityFilter.value);
+    const query = params.toString();
+
+    try {
+      const res = await fetch(`/api/export-csv${query ? `?${query}` : ""}`, {
+        headers: authHeaders(false),
+      });
+      if (res.status === 401) {
+        setAuthSession("", "");
+        openAuthModal("login", handleDownloadCsv, "Session expired. Please sign in again.");
+        return;
+      }
+      if (!res.ok) {
+        throw new Error("Failed to export CSV.");
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "sansiks_leads.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("Exported sansiks_leads.csv");
+    } catch (err) {
+      showError(err.message || "Failed to export CSV.");
     }
   }
 
@@ -690,7 +1077,7 @@
     if (source === "crm") {
       return state.crmLeads.find((l) => String(l.id || l.name) === key);
     }
-    return state.discoveredLeads.find((l, idx) => String(l.id || `${l.name}::${idx}`) === key);
+    return state.discoveredLeads.find((l, idx) => getLeadKey(l, idx) === key);
   }
 
   // Event Wiring
@@ -700,6 +1087,17 @@
 
   el.closeErrorBanner.addEventListener("click", hideError);
   el.closeFallbackBanner.addEventListener("click", hideFallbackNotice);
+
+  el.authOpenBtn.addEventListener("click", () => openAuthModal("login"));
+  el.crmGateLoginBtn.addEventListener("click", () => openAuthModal("login", () => loadCrmLeads()));
+  el.authLogoutBtn.addEventListener("click", handleLogout);
+  el.closeAuthModalBtn.addEventListener("click", closeAuthModal);
+  el.authModal.addEventListener("click", (event) => {
+    if (event.target === el.authModal) closeAuthModal();
+  });
+  el.authModeLogin.addEventListener("click", () => setAuthModalMode("login"));
+  el.authModeSignup.addEventListener("click", () => setAuthModalMode("signup"));
+  el.authForm.addEventListener("submit", handleAuthSubmit);
 
   el.citySelect.addEventListener("change", () => {
     const isCustom = el.citySelect.value === "__custom__";
@@ -730,7 +1128,6 @@
   });
 
   document.addEventListener("click", (event) => {
-    // Score breakdown click toggle (for touch / keyboard convenience)
     const trigger = event.target.closest(".score-trigger");
     if (trigger) {
       const wrap = trigger.closest(".score-wrap");
@@ -744,7 +1141,25 @@
       document.querySelectorAll(".score-wrap.open").forEach((w) => w.classList.remove("open"));
     }
 
-    // Generate / Open Pitch button
+    const saveBtn = event.target.closest(".save-lead-btn");
+    if (saveBtn) {
+      const key = saveBtn.dataset.leadKey;
+      const lead = findLeadByKey("discover", key);
+      if (lead) {
+        saveDiscoveredLead(lead, key);
+      }
+      return;
+    }
+
+    const deleteBtn = event.target.closest(".delete-lead-btn");
+    if (deleteBtn) {
+      const leadId = deleteBtn.dataset.leadId;
+      if (leadId) {
+        handleDeleteLead(leadId);
+      }
+      return;
+    }
+
     const pitchBtn = event.target.closest(".generate-pitch-btn");
     if (pitchBtn) {
       const source = pitchBtn.dataset.source;
@@ -772,14 +1187,7 @@
     showToast("CRM synced");
   });
 
-  el.downloadCsvBtn.addEventListener("click", () => {
-    const params = new URLSearchParams();
-    if (el.crmStatusFilter.value !== "All") params.set("status", el.crmStatusFilter.value);
-    if (el.crmPriorityFilter.value !== "All") params.set("priority", el.crmPriorityFilter.value);
-    const query = params.toString();
-    window.location.href = `/api/export-csv${query ? `?${query}` : ""}`;
-    showToast("Exporting sansiks_leads.csv");
-  });
+  el.downloadCsvBtn.addEventListener("click", handleDownloadCsv);
 
   // Modal listeners
   el.closeModalBtn.addEventListener("click", closePitchModal);
@@ -787,8 +1195,12 @@
     if (event.target === el.pitchModal) closePitchModal();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !el.pitchModal.classList.contains("hidden")) {
-      closePitchModal();
+    if (event.key === "Escape") {
+      if (!el.authModal.classList.contains("hidden")) {
+        closeAuthModal();
+      } else if (!el.pitchModal.classList.contains("hidden")) {
+        closePitchModal();
+      }
     }
   });
 
@@ -811,6 +1223,7 @@
     copyToClipboard(el.modalWhatsappMessage.value, "WhatsApp message");
   });
 
-  // Initial CRM sync
-  loadCrmLeads(true);
+  // Initialize auth state & verify session
+  renderAuthState();
+  verifySessionOnLoad();
 })();
