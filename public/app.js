@@ -53,6 +53,9 @@
     authForm: document.getElementById("auth-form"),
     authEmailInput: document.getElementById("auth-email-input"),
     authPasswordInput: document.getElementById("auth-password-input"),
+    authConfirmPasswordGroup: document.getElementById("auth-confirm-password-group"),
+    authConfirmPasswordInput: document.getElementById("auth-confirm-password-input"),
+    passwordToggleBtns: document.querySelectorAll(".password-toggle-btn"),
     authSubmitBtn: document.getElementById("auth-submit-btn"),
     authSpinner: document.getElementById("auth-spinner"),
     authSubmitLabel: document.getElementById("auth-submit-label"),
@@ -236,6 +239,21 @@
     el.fallbackBanner.classList.add("hidden");
   }
 
+  function resetAuthPasswordFields() {
+    [el.authPasswordInput, el.authConfirmPasswordInput].forEach((input) => {
+      if (!input) return;
+      input.value = "";
+      input.type = "password";
+    });
+    el.passwordToggleBtns.forEach((btn) => {
+      const eye = btn.querySelector(".icon-eye");
+      const eyeOff = btn.querySelector(".icon-eye-off");
+      if (eye) eye.classList.remove("hidden");
+      if (eyeOff) eyeOff.classList.add("hidden");
+      btn.setAttribute("aria-label", "Show password");
+    });
+  }
+
   function setAuthModalMode(mode) {
     state.authMode = mode === "signup" ? "signup" : "login";
     const isSignup = state.authMode === "signup";
@@ -244,6 +262,9 @@
     el.authModalTitle.textContent = isSignup ? "Create SansikS Account" : "Sign In to CRM";
     el.authSubmitLabel.textContent = isSignup ? "Create Account" : "Sign In";
     el.authPasswordInput.setAttribute("autocomplete", isSignup ? "new-password" : "current-password");
+    el.authConfirmPasswordGroup.classList.toggle("hidden", !isSignup);
+    el.authConfirmPasswordInput.required = isSignup;
+    resetAuthPasswordFields();
     el.authErrorBanner.classList.add("hidden");
     el.authInfoBanner.classList.add("hidden");
   }
@@ -263,6 +284,7 @@
   function closeAuthModal() {
     el.authModal.classList.add("hidden");
     document.body.style.overflow = "";
+    resetAuthPasswordFields();
     el.authErrorBanner.classList.add("hidden");
     el.authInfoBanner.classList.add("hidden");
   }
@@ -691,6 +713,7 @@
 
     const email = el.authEmailInput.value.trim();
     const password = el.authPasswordInput.value;
+    const isSignup = state.authMode === "signup";
 
     if (!email || !password) {
       el.authErrorText.textContent = "Please enter both email and password.";
@@ -698,7 +721,16 @@
       return;
     }
 
-    const isSignup = state.authMode === "signup";
+    if (isSignup) {
+      const confirmPassword = el.authConfirmPasswordInput.value;
+      if (password !== confirmPassword) {
+        el.authErrorText.textContent = "Passwords do not match.";
+        el.authErrorBanner.classList.remove("hidden");
+        el.authConfirmPasswordInput.focus();
+        return;
+      }
+    }
+
     const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
 
     el.authSubmitBtn.disabled = true;
@@ -1097,6 +1129,19 @@
   });
   el.authModeLogin.addEventListener("click", () => setAuthModalMode("login"));
   el.authModeSignup.addEventListener("click", () => setAuthModalMode("signup"));
+  el.passwordToggleBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(btn.dataset.target);
+      if (!target) return;
+      const reveal = target.type === "password";
+      target.type = reveal ? "text" : "password";
+      const eye = btn.querySelector(".icon-eye");
+      const eyeOff = btn.querySelector(".icon-eye-off");
+      if (eye) eye.classList.toggle("hidden", reveal);
+      if (eyeOff) eyeOff.classList.toggle("hidden", !reveal);
+      btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+    });
+  });
   el.authForm.addEventListener("submit", handleAuthSubmit);
 
   el.citySelect.addEventListener("change", () => {
