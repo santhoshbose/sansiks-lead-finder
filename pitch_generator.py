@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import quote
 
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import ValidationError
+
+from schemas import OutreachAudit
 
 logger = logging.getLogger(__name__)
 
@@ -25,47 +27,6 @@ SANSIKS_PACKAGES = (
     "Landing Page",
     "Web Application",
 )
-
-
-class PitchSchema(BaseModel):
-    """Strict structured output schema for SansikS outreach pitches."""
-
-    recommended_package: Literal[
-        "Business Website",
-        "Portfolio Website",
-        "E-Commerce Website",
-        "Landing Page",
-        "Web Application",
-    ]
-    suggested_offer: str = Field(..., description="Concise tailored value proposition for the business.")
-    audit_points: list[str] = Field(..., description="Exactly 3 sharp digital-gap observations.")
-    email_subject: str = Field(..., description="Compelling outreach email subject line.")
-    email_body: str = Field(..., description="Professional outreach email signed by SansikS.")
-    whatsapp_message: str = Field(..., description="Short, friendly WhatsApp outreach message.")
-
-    @field_validator("suggested_offer", "email_subject", "email_body", "whatsapp_message")
-    @classmethod
-    def validate_non_empty_text(cls, value: str) -> str:
-        cleaned = str(value or "").strip()
-        if len(cleaned) < 5:
-            raise ValueError("Text field must be a meaningful non-empty string.")
-        return cleaned
-
-    @field_validator("audit_points")
-    @classmethod
-    def validate_audit_points(cls, points: list[str]) -> list[str]:
-        cleaned = [str(p).strip() for p in points if str(p).strip()]
-        if len(cleaned) != 3:
-            raise ValueError("audit_points must contain exactly 3 non-empty strings.")
-        return cleaned
-
-    @field_validator("email_body")
-    @classmethod
-    def ensure_agency_signature(cls, body: str) -> str:
-        text = body.strip()
-        if AGENCY_EMAIL.lower() not in text.lower():
-            text = f"{text}\n\nBest regards,\n{AGENCY_NAME} Web Studio\n{AGENCY_EMAIL}"
-        return text
 
 
 def normalize_indian_phone(phone: str) -> str:
@@ -120,77 +81,111 @@ def _select_fallback_package(category: str, has_website: bool) -> str:
     return "Business Website"
 
 
-def _fallback_pitch(lead: dict[str, Any]) -> dict[str, Any]:
-    """Generate a polished niche-aware fallback pitch when Gemini is unavailable."""
+def _ensure_signature(body: str) -> str:
+    text = (body or "").strip()
+    if AGENCY_EMAIL.lower() not in text.lower():
+        text = f"{text}\n\nBest regards,\n{AGENCY_NAME} Web Studio\n{AGENCY_EMAIL}"
+    return text
+
+
+def _enrich_pitch_payload(audit: OutreachAudit, lead: dict[str, Any]) -> dict[str, Any]:
+    """Return validated OutreachAudit keys plus CRM/modal compatibility fields."""
+    pitch_body = _ensure_signature(audit.pitch_body)
+    website = str(lead.get("website") or "").strip()
+    city = str(lead.get("city") or "your city").strip()
+    category = str(lead.get("category") or "local business").strip()
+
+    supporting_gap = (
+        f"Current online visibility in {city} relies on directory listings instead of a conversion-focused {audit.suggested_package}."
+        if not website
+        else f"Existing site ({website}) can convert more {city} {category.lower()} traffic with sharper mobile speed and local SEO."
+    )
+
+    return {
+        "subject_line": audit.subject_line,
+        "key_gap": audit.key_gap,
+        "suggested_package": audit.suggested_package,
+        "pitch_body": pitch_body,
+        "follow_up_note": audit.follow_up_note,
+        "recommended_package": audit.suggested_package,
+        "suggested_offer": f"{audit.suggested_package} — {audit.key_gap}",
+        "audit_points": [
+            audit.key_gap,
+            supporting_gap,
+            f"Recommended action: {audit.follow_up_note}",
+        ],
+        "email_subject": audit.subject_line,
+        "email_body": pitch_body,
+        "whatsapp_message": audit.follow_up_note,
+    }
+
+
+def _fallback_audit(lead: dict[str, Any]) -> OutreachAudit:
+    """Generate a deterministic niche-aware OutreachAudit fallback."""
     name = str(lead.get("name") or "your business").strip()
     category = str(lead.get("category") or "local business").strip()
     city = str(lead.get("city") or "your city").strip()
     website = str(lead.get("website") or "").strip()
-    phone = str(lead.get("phone") or "").strip()
     address = str(lead.get("address") or "").strip()
 
     has_website = bool(website)
     package = _select_fallback_package(category, has_website)
 
     if not has_website:
-        audit_points = [
-            f"No dedicated website is linked for {name}, causing high-intent {city} searchers to land on third-party aggregators.",
-            f"Mobile visitors looking up {category.lower()} services lack an instant menu/service showcase and direct booking CTA.",
-            "Missing local SEO schema and fast WhatsApp/call conversion buttons reduces inbound inquiries from map searches.",
-        ]
-        offer = (
-            f"Launch a high-converting, mobile-first {package} for {name} in 7 days "
-            "with local Google SEO, service showcase, and instant WhatsApp inquiry capture."
+        key_gap = (
+            f"{name} has no dedicated website listed, so high-intent {city} customers "
+            "cannot preview services or book directly from search."
         )
     else:
-        audit_points = [
-            f"{name}'s existing web presence ({website}) can be modernized with faster Core Web Vitals and sharper mobile UX.",
-            f"Adding a dedicated conversion funnel tailored for {city} {category.lower()} customers can lift direct bookings.",
-            "Integrating structured local schema and instant WhatsApp touchpoints reduces friction between discovery and action.",
-        ]
-        offer = (
-            f"Upgrade {name} with a conversion-focused {package} designed to turn local "
-            f"{city} traffic into booked calls and repeat customers."
+        key_gap = (
+            f"{name}'s existing site ({website}) lacks a tailored local {category.lower()} "
+            f"conversion funnel and instant WhatsApp lead capture for {city} visitors."
         )
 
     contact_line = f" at {address}" if address else f" in {city}"
-    phone_note = " and direct phone click-to-call" if phone else ""
-
-    email_subject = f"Quick digital audit & website idea for {name} ({city})"
-    email_body = (
+    subject_line = f"Quick digital audit & {package} idea for {name} ({city})"
+    pitch_body = (
         f"Hi {name} Team,\n\n"
         f"I came across {name}{contact_line} while researching top {category.lower()} businesses in {city}.\n\n"
-        "We put together a quick 3-point digital observation for you:\n"
-        f"1. {audit_points[0]}\n"
-        f"2. {audit_points[1]}\n"
-        f"3. {audit_points[2]}\n\n"
-        f"At {AGENCY_NAME}, we specialize in crafting fast, modern {package}s{phone_note} "
-        f"that help local brands convert map and search visitors into loyal clients.\n\n"
-        f"Proposed Offer: {offer}\n\n"
+        f"Key observation: {key_gap}\n\n"
+        f"At {AGENCY_NAME}, we build fast, mobile-first {package}s tailored to turn local "
+        "search and map traffic into direct inquiries and bookings.\n\n"
         "Would you be open to a quick 10-minute walkthrough or seeing a free homepage concept?\n\n"
         f"Best regards,\n{AGENCY_NAME} Web Studio\n{AGENCY_EMAIL}"
     )
-
-    whatsapp_message = (
+    follow_up_note = (
         f"Hi {name} team! Found your {category.lower()} listing in {city}. "
-        f"Noticed a quick growth opportunity around your online presence—at {AGENCY_NAME}, "
-        f"we build conversion-focused {package}s for local businesses. "
-        "Happy to share a free 3-point digital audit & sample layout if you're interested!"
+        f"At {AGENCY_NAME}, we noticed a quick growth gap and can share a free {package} concept & mini-audit!"
     )
 
-    validated = PitchSchema(
-        recommended_package=package,  # type: ignore[arg-type]
-        suggested_offer=offer,
-        audit_points=audit_points,
-        email_subject=email_subject,
-        email_body=email_body,
-        whatsapp_message=whatsapp_message,
+    return OutreachAudit(
+        subject_line=subject_line,
+        key_gap=key_gap,
+        suggested_package=package,
+        pitch_body=pitch_body,
+        follow_up_note=follow_up_note,
     )
-    return validated.model_dump()
+
+
+def _fallback_pitch(lead: dict[str, Any]) -> dict[str, Any]:
+    """Return enriched fallback pitch dict matching OutreachAudit + CRM fields."""
+    return _enrich_pitch_payload(_fallback_audit(lead), lead)
+
+
+def parse_outreach_audit(raw_text: str, lead: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Validate raw JSON text against OutreachAudit, falling back cleanly if malformed."""
+    cleaned = _strip_json_fences(raw_text)
+    lead_data = lead or {}
+    try:
+        validated = OutreachAudit.model_validate_json(cleaned)
+        return _enrich_pitch_payload(validated, lead_data)
+    except (ValidationError, ValueError) as exc:
+        logger.warning("OutreachAudit validation failed (%s); returning fallback dict.", exc)
+        return _fallback_pitch(lead_data)
 
 
 def _build_prompt(lead: dict[str, Any]) -> str:
-    """Build a focused prompt instructing Gemini to generate a SansikS agency pitch."""
+    """Build a focused prompt instructing Gemini to return JSON matching OutreachAudit."""
     name = lead.get("name") or "Unknown Business"
     category = lead.get("category") or "Local Business"
     city = lead.get("city") or "Unknown City"
@@ -202,9 +197,9 @@ def _build_prompt(lead: dict[str, Any]) -> str:
 
     return (
         f"You are a senior growth strategist at {AGENCY_NAME}, a modern web development agency "
-        f"offering exactly these 5 core packages: {', '.join(SANSIKS_PACKAGES)}.\n"
+        f"offering these core packages: {', '.join(SANSIKS_PACKAGES)}.\n"
         f"Agency contact email: {AGENCY_EMAIL}.\n\n"
-        "Analyze this local business lead and produce a tailored mini-audit and outreach kit:\n"
+        "Analyze this local business lead and return ONLY valid JSON matching the OutreachAudit schema:\n"
         f"- Business Name: {name}\n"
         f"- Category: {category}\n"
         f"- City: {city}\n"
@@ -212,21 +207,19 @@ def _build_prompt(lead: dict[str, Any]) -> str:
         f"- Phone: {phone}\n"
         f"- Website: {website}\n"
         f"- Lead Score: {score}/100 ({priority})\n\n"
-        "Return ONLY valid JSON with these exact keys:\n"
+        "Required JSON keys:\n"
         "{\n"
-        '  "recommended_package": "<must be one of: Business Website | Portfolio Website | E-Commerce Website | Landing Page | Web Application>",\n'
-        '  "suggested_offer": "<1-2 concise sentences tailored to their niche and digital gap>",\n'
-        '  "audit_points": ["<point 1>", "<point 2>", "<point 3>"],\n'
-        '  "email_subject": "<compelling, non-spammy subject line>",\n'
-        f'  "email_body": "<concise professional outreach email from {AGENCY_NAME} signed with {AGENCY_EMAIL}>",\n'
-        '  "whatsapp_message": "<short, friendly, high-converting WhatsApp outreach message under 400 chars>"\n'
-        "}\n"
-        "Rules: audit_points MUST contain exactly 3 specific, realistic observations."
+        '  "subject_line": "<compelling, concise cold email subject line>",\n'
+        '  "key_gap": "<1 specific digital-presence gap observed for this business>",\n'
+        f'  "suggested_package": "<one of: {" | ".join(SANSIKS_PACKAGES)}>",\n'
+        f'  "pitch_body": "<concise professional email body from {AGENCY_NAME} signed with {AGENCY_EMAIL}>",\n'
+        '  "follow_up_note": "<short friendly WhatsApp / follow-up outreach note under 350 chars>"\n'
+        "}"
     )
 
 
 def generate_pitch(lead: dict[str, Any]) -> dict[str, Any]:
-    """Generate a structured SansikS pitch & 3-point audit via Gemini with 1 repair retry."""
+    """Generate a structured SansikS pitch & gap audit via Gemini validated by OutreachAudit."""
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
     if not api_key:
         logger.warning("GEMINI_API_KEY missing; using deterministic fallback pitch template.")
@@ -241,41 +234,41 @@ def generate_pitch(lead: dict[str, Any]) -> dict[str, Any]:
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
-                response_schema=PitchSchema,
+                response_schema=OutreachAudit,
                 temperature=0.4,
             ),
         )
         raw_text = _strip_json_fences(getattr(response, "text", "") or "")
         try:
-            validated = PitchSchema.model_validate_json(raw_text)
-            return validated.model_dump()
+            validated = OutreachAudit.model_validate_json(raw_text)
+            return _enrich_pitch_payload(validated, lead)
         except (ValidationError, ValueError) as first_err:
-            logger.warning("Gemini output validation failed on first attempt (%s); running 1 repair retry.", first_err)
+            logger.warning(
+                "Gemini output failed OutreachAudit validation on first attempt (%s); running 1 repair retry.",
+                first_err,
+            )
             repair_prompt = (
-                "The previous JSON output failed schema validation.\n"
+                "The previous JSON output failed OutreachAudit validation.\n"
                 f"Validation error: {first_err}\n"
                 f"Previous output:\n{raw_text}\n\n"
-                "Fix the JSON so it strictly conforms to the required schema:\n"
-                f"- recommended_package: one of {', '.join(SANSIKS_PACKAGES)}\n"
-                "- suggested_offer: string\n"
-                "- audit_points: array of EXACTLY 3 concise strings\n"
-                "- email_subject: string\n"
-                f"- email_body: string signed by {AGENCY_NAME} with {AGENCY_EMAIL}\n"
-                "- whatsapp_message: string\n"
-                "Return ONLY valid JSON."
+                "Return ONLY valid JSON with non-empty string values for these exact keys:\n"
+                "- subject_line\n"
+                "- key_gap\n"
+                f"- suggested_package (one of {', '.join(SANSIKS_PACKAGES)})\n"
+                f"- pitch_body (signed with {AGENCY_EMAIL})\n"
+                "- follow_up_note"
             )
             repair_resp = client.models.generate_content(
                 model=GEMINI_MODEL,
                 contents=repair_prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    response_schema=PitchSchema,
+                    response_schema=OutreachAudit,
                     temperature=0.2,
                 ),
             )
             repaired_text = _strip_json_fences(getattr(repair_resp, "text", "") or "")
-            validated_repair = PitchSchema.model_validate_json(repaired_text)
-            return validated_repair.model_dump()
+            return parse_outreach_audit(repaired_text, lead)
     except Exception as exc:
         logger.warning("Gemini pitch generation failed (%s); using fallback template.", exc)
         return _fallback_pitch(lead)

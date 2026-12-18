@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+import storage
 from app import app
 from lead_scorer import score_leads
+from pitch_generator import generate_pitch, parse_outreach_audit
+from schemas import OutreachAudit
 
 VALID_PRIORITIES = {"Hot", "Warm", "Low Priority"}
 
@@ -35,7 +40,7 @@ def test_index_returns_200(client):
     ],
 )
 def test_search_leads_tamil_nadu_cities(client, city: str, category: str):
-    """POST /api/search-leads returns valid JSON with scored leads for Tamil Nadu cities."""
+    """POST /api/search-leads works before login and returns valid scored leads."""
     response = client.post(
         "/api/search-leads",
         json={"city": city, "category": category},
@@ -61,25 +66,6 @@ def test_search_leads_validation_error(client):
     assert response.status_code == 400
     data = response.get_json()
     assert "error" in data
-
-
-def test_get_leads_returns_200_and_valid_list(client):
-    """GET /api/leads returns HTTP 200, a list of leads, and computed CRM stats."""
-    response = client.get("/api/leads")
-    assert response.status_code == 200
-
-    data = response.get_json()
-    assert isinstance(data, dict)
-    assert isinstance(data.get("leads"), list)
-    assert isinstance(data.get("stats"), dict)
-    assert isinstance(data.get("priority_distribution"), dict)
-
-    for key in ("total", "hot", "pitches_ready", "contacted_or_won"):
-        assert isinstance(data["stats"].get(key), int)
-
-    for lead in data["leads"]:
-        assert 0 <= int(lead["score"]) <= 100
-        assert lead["priority"] in VALID_PRIORITIES
 
 
 def test_lead_scorer_ranges_priorities_and_sorting():
@@ -153,3 +139,145 @@ def test_lead_scorer_ranges_priorities_and_sorting():
         assert lead["priority"] in VALID_PRIORITIES
 
     assert score_leads([]) == []
+
+
+def test_outreach_audit_valid_json_and_code_fences():
+    """OutreachAudit validates strict JSON and strips markdown code fences cleanly."""
+    payload = {
+        "subject_line": "Quick website upgrade idea for Kovai Roasters",
+        "key_gap": "No dedicated website is linked for direct table or coffee orders.",
+        "suggested_package": "Business Website",
+        "pitch_body": "Hi Kovai Roasters team,\n\nWe can build a fast mobile site.\n\nSupportsansiks@gmail.com",
+        "follow_up_note": "Hi! Happy to share a free homepage concept for Kovai Roasters.",
+    }
+    raw_json = json.dumps(payload)
+    model = OutreachAudit.model_validate_json(raw_json)
+    assert model.subject_line == payload["subject_line"]
+    assert model.suggested_package == "Business Website"
+
+    fenced = f"```json\n{raw_json}\n```"
+    parsed = parse_outreach_audit(
+        fenced,
+        lead={"name": "Kovai Roasters", "category": "Cafes", "city": "Coimbatore"},
+    )
+    for key in ("subject_line", "key_gap", "suggested_package", "pitch_body", "follow_up_note"):
+        assert parsed[key] == payload[key]
+
+
+def test_outreach_audit_malformed_json_fallback(monkeypatch):
+    """Malformed JSON or Gemini failure falls back to a valid OutreachAudit dict."""
+    lead = {
+        "name": "Salem Glow Salon",
+        "category": "Salons",
+        "city": "Salem",
+        "address": "Five Roads, Salem",
+        "phone": "+91 98422 55555",
+        "website": "",
+    }
+
+    fallback = parse_outreach_audit("{not-valid-json", lead=lead)
+    validated = OutreachAudit.model_validate(fallback)
+    assert "Salem Glow Salon" in validated.subject_line
+    assert validated.suggested_package
+
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    generated = generate_pitch(lead)
+    validated_gen = OutreachAudit.model_validate(generated)
+    assert validated_gen.follow_up_note
+    assert "Supportsansiks@gmail.com" in validated_gen.pitch_body
+
+
+def test_crm_routes_reject_unauthenticated_requests(client):
+    """All CRM and auth-me routes reject unauthenticated callers with HTTP 401."""
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.get("/api/leads").status_code == 401
+    assert client.post("/api/leads", json={"name": "Unauth Cafe", "city": "Salem"}).status_code == 401
+    assert client.patch("/api/leads/lead-1/status", json={"status": "Contacted"}).status_code == 401
+    assert client.delete("/api/leads/lead-1").status_code == 401
+    assert client.get("/api/export-csv").status_code == 401
+
+
+def test_crm_routes_authenticated_and_scoped_by_user(client, monkeypatch, tmp_path):
+    """Authenticated users can save, list, update, export, and delete only their own leads."""
+    cache_file = tmp_path / "leads.json"
+    monkeypatch.setattr(storage, "get_cache_path", lambda: str(cache_file))
+    monkeypatch.setattr(storage, "_get_supabase_client", lambda access_token=None: None)
+
+    fake_users = {
+        "token-user-a": {"id": "user-a-uuid", "email": "alice@sansiks.dev", "access_token": "token-user-a"},
+        "token-user-b": {"id": "user-b-uuid", "email": "bob@sansiks.dev", "access_token": "token-user-b"},
+    }
+    monkeypatch.setattr("app.verify_access_token", lambda tok: fake_users.get(tok))
+
+    headers_a = {"Authorization": "Bearer token-user-a"}
+    headers_b = {"Authorization": "Bearer token-user-b"}
+
+    # Auth verification endpoint
+    me_resp = client.get("/api/auth/me", headers=headers_a)
+    assert me_resp.status_code == 200
+    assert me_resp.get_json()["user"]["email"] == "alice@sansiks.dev"
+
+    # User A saves a lead
+    save_resp = client.post(
+        "/api/leads",
+        headers=headers_a,
+        json={
+            "lead": {
+                "name": "Coimbatore Brew House",
+                "category": "Cafes",
+                "city": "Coimbatore",
+                "address": "RS Puram",
+                "phone": "+91 98422 00001",
+                "website": "",
+                "score": 100,
+                "priority": "Hot",
+                "score_breakdown": {"no_website": 50, "has_phone": 25, "high_opportunity_category": 15, "has_address": 10},
+            }
+        },
+    )
+    assert save_resp.status_code == 201
+    saved_lead = save_resp.get_json()["lead"]
+    lead_id = saved_lead["id"]
+    assert saved_lead["user_id"] == "user-a-uuid"
+
+    # User A lists their leads
+    list_a = client.get("/api/leads", headers=headers_a)
+    assert list_a.status_code == 200
+    data_a = list_a.get_json()
+    assert len(data_a["leads"]) == 1
+    assert data_a["leads"][0]["name"] == "Coimbatore Brew House"
+    assert data_a["stats"]["total"] == 1
+
+    # User B sees zero leads (RLS / user_id isolation)
+    list_b = client.get("/api/leads", headers=headers_b)
+    assert list_b.status_code == 200
+    assert list_b.get_json()["leads"] == []
+
+    # User B cannot update or delete User A's lead
+    assert (
+        client.patch(
+            f"/api/leads/{lead_id}/status",
+            headers=headers_b,
+            json={"status": "Won"},
+        ).status_code
+        == 404
+    )
+    assert client.delete(f"/api/leads/{lead_id}", headers=headers_b).status_code == 404
+
+    # User A updates status and exports CSV
+    patch_resp = client.patch(
+        f"/api/leads/{lead_id}/status",
+        headers=headers_a,
+        json={"status": "Contacted"},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.get_json()["lead"]["status"] == "Contacted"
+
+    csv_resp = client.get("/api/export-csv", headers=headers_a)
+    assert csv_resp.status_code == 200
+    assert b"Coimbatore Brew House" in csv_resp.data
+
+    # User A deletes their lead
+    del_resp = client.delete(f"/api/leads/{lead_id}", headers=headers_a)
+    assert del_resp.status_code == 200
+    assert client.get("/api/leads", headers=headers_a).get_json()["leads"] == []
